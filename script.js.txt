@@ -1,0 +1,133 @@
+// script.js
+// Firebase v9 modular imports via CDN
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+import {
+  getFirestore,
+  collection,
+  addDoc,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  updateDoc,
+  query,
+  orderBy,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+
+/*
+  IMPORTANT:
+  1) Create a Firebase Web App in your Firebase console
+  2) Enable Firestore (in test mode or set rules)
+  3) Copy your firebaseConfig object here
+*/
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  // ...other keys from Firebase config
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const todosCol = collection(db, "todos");
+
+// UI Elements
+const form = document.getElementById("todo-form");
+const input = document.getElementById("todo-input");
+const listEl = document.getElementById("todo-list");
+const statusEl = document.getElementById("status");
+const countEl = document.getElementById("count");
+
+// Add a new task
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  try {
+    await addDoc(todosCol, {
+      text,
+      done: false,
+      createdAt: serverTimestamp()
+    });
+    input.value = "";
+    input.focus();
+  } catch (err) {
+    console.error("Error adding todo:", err);
+    alert("Could not add task. Check console.");
+  }
+});
+
+// Real-time listener: order by createdAt desc (newest first)
+const q = query(todosCol, orderBy("createdAt", "desc"));
+onSnapshot(q, (snapshot) => {
+  listEl.innerHTML = "";
+  if (snapshot.empty) {
+    statusEl.textContent = "No tasks yet — add one!";
+    countEl.textContent = "0 tasks";
+    return;
+  }
+  statusEl.textContent = "Tasks synced";
+  const docs = [];
+  snapshot.forEach(docSnap => {
+    docs.push({ id: docSnap.id, ...docSnap.data() });
+  });
+
+  countEl.textContent = `${docs.length} task${docs.length !== 1 ? "s" : ""}`;
+
+  docs.forEach(item => {
+    const li = document.createElement("li");
+    li.className = "todo-item";
+
+    const left = document.createElement("div");
+    left.className = "todo-left";
+
+    const checkbox = document.createElement("button");
+    checkbox.className = "checkbox" + (item.done ? " checked" : "");
+    checkbox.title = item.done ? "Mark as not done" : "Mark as done";
+    checkbox.innerHTML = item.done ? "✓" : "";
+
+    const text = document.createElement("div");
+    text.className = "todo-text" + (item.done ? " done" : "");
+    text.textContent = item.text;
+
+    left.appendChild(checkbox);
+    left.appendChild(text);
+
+    const btns = document.createElement("div");
+    btns.className = "btns";
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.className = "btn delete";
+    deleteBtn.textContent = "Delete";
+
+    btns.appendChild(deleteBtn);
+
+    li.appendChild(left);
+    li.appendChild(btns);
+    listEl.appendChild(li);
+
+    // Toggle done
+    checkbox.addEventListener("click", async () => {
+      try {
+        const docRef = doc(db, "todos", item.id);
+        await updateDoc(docRef, { done: !item.done });
+      } catch (err) {
+        console.error("Error toggling done:", err);
+      }
+    });
+
+    // Delete
+    deleteBtn.addEventListener("click", async () => {
+      if (!confirm("Delete this task?")) return;
+      try {
+        await deleteDoc(doc(db, "todos", item.id));
+      } catch (err) {
+        console.error("Error deleting doc:", err);
+      }
+    });
+
+  });
+}, (err) => {
+  statusEl.textContent = "Error syncing tasks.";
+  console.error("onSnapshot error:", err);
+});
